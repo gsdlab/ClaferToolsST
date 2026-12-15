@@ -1,7 +1,7 @@
 Clafer Tools
 ============
 
-v0.6.0
+v0.6.1
 
 Integration of the [Clafer compiler and instance generators](https://www.clafer.org) into [Sublime Text 4](https://www.sublimetext.com/).
 
