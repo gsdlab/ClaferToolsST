@@ -41,7 +41,10 @@ jobs:
           distribution: temurin
           java-version: '21'
           cache: maven
-          cache-dependency-path: java-tools/**/pom.xml
+          # Include the workflow so changing built Maven modules (-pl) does not reuse a partial cache.
+          cache-dependency-path: |
+            java-tools/**/pom.xml
+            sublime/.github/workflows/test.yml
       - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
         with:
           python-version: '3.12'
