@@ -5,9 +5,11 @@ Thank you for installing Clafer Tools.
 
 To finish the installation:
 
-1. Download a binary distribution of the Clafer tools from
-   https://wiselab.uwaterloo.ca/clafer-tools-binary-distributions
-   and unpack it into a folder of your choice. The instance generators need Java 21 or later.
+1. Install Java 21 or later and add `java` to `PATH`. Place the Java Clafer tools
+   (`claferc.jar`, `clafersg.jar`, and `alloy6.2.0.jar` for Alloy validation) together
+   in a folder. For legacy Haskell compilation or the Alloy instance generator
+   (`claferIG`), install those tools separately and select `"compiler": "clafer"`
+   explicitly when needed.
 2. Either add that folder to `PATH`, or set `tools_path` to it in
    `Preferences > Package Settings > Clafer Tools > Settings`.
 3. Install the package `Terminus` with Package Control, to run the instance generators.

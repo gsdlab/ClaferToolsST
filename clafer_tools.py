@@ -18,10 +18,12 @@ REGIONS = "clafer_errors"
 # "Compile error at model.cfr:3:5..." or "Parse failed at model.cfr:3:5...", followed by the
 # message; the file is the one in which the error is, a path relative to the model's folder or a
 # URL. Before Clafer 0.5.4, "at line 3 column 5..." in the compiled file. A ClaferErr without a
-# position prints "Error...".
-ERROR = re.compile(r"^(?:Compile error|Parse failed) at (?:(.+):(\d+):(\d+)|line (\d+) column (\d+))\.\.\.$|^Error\.\.\.$", re.M)
-# The errors with a file, for navigating from the output panel.
-RESULT_FILE = r"^(?:Compile error|Parse failed) at (.+):(\d+):(\d+)\.\.\.$"
+# position prints "Error...". Java semantic errors use "file:line:column: message".
+ERROR = re.compile(
+    r"^(?:Compile error|Parse failed) at (?:(.+):(\d+):(\d+)|line (\d+) column (\d+))\.\.\.$"
+    r"|^Error\.\.\.$|^(.+?):(\d+):(\d+):[ \t]+([^\n]*)$", re.M)
+# Keep file, line and column in groups 1, 2 and 3 for Sublime's result navigation.
+RESULT_FILE = r"^(?:(?:Compile error|Parse failed) at )?(.+?):(\d+):(\d+)(?:\.\.\.|:[ \t]+.*)$"
 LINKS = "clafer_links"
 
 # The views with the errors of each model by file name, to clear them on the next build.
@@ -32,22 +34,14 @@ def settings():
     return sublime.load_settings(SETTINGS)
 
 
-def tools_dir():
-    """The folder with the Clafer tools: the setting, or the folder of clafer on PATH."""
-    configured = os.path.expanduser(settings().get("tools_path") or "")
-    if configured:
-        return configured
-    found = shutil.which("clafer")
-    return os.path.dirname(os.path.realpath(found)) if found else ""
-
-
 def tools_env():
-    """The environment for the tools: the configured folder first on PATH, since
-    clafersg runs clafer itself, for the models that its Java frontend does not take."""
+    """The environment for the tools, with the configured folder first on PATH."""
     env = os.environ.copy()
     configured = os.path.expanduser(settings().get("tools_path") or "")
     if configured:
-        env["PATH"] = configured + os.pathsep + env.get("PATH", "")
+        existing = env.get("PATH", "")
+        env["PATH"] = configured + os.pathsep + existing if existing else configured
+    env.setdefault("PATH", os.defpath)
     return env
 
 
@@ -60,6 +54,47 @@ def tool(name):
             if os.path.isfile(path):
                 return path
     return shutil.which(name, path=tools_env()["PATH"])
+
+
+def java_tool(name):
+    """Resolve a Java tool in PATH order, preferring its JAR within each folder.
+    Launch JARs directly so Windows needs no shell and arguments remain separate.
+    """
+    path = tools_env()["PATH"]
+    for directory in path.split(os.pathsep):
+        if os.name == "nt":
+            directory = directory.strip('"')
+        if not directory:
+            continue
+        directory = os.path.abspath(directory)
+        jar = os.path.join(directory, name + ".jar")
+        if os.path.isfile(jar):
+            java = shutil.which("java", path=path)
+            if not java:
+                raise ValueError("Java was not found. Install Java 21 or later and add it to PATH.")
+            flags = ["--enable-native-access=ALL-UNNAMED"] if name == "clafersg" else []
+            return [java] + flags + ["-jar", jar], os.path.dirname(os.path.realpath(jar))
+        executable = os.path.join(directory, name + (".exe" if os.name == "nt" else ""))
+        if os.path.isfile(executable) and os.access(executable, os.X_OK):
+            return [executable], os.path.dirname(os.path.realpath(executable))
+    return None, None
+
+
+def compiler_command():
+    """Select Java by default; using the Haskell compiler is an explicit setting."""
+    name = settings().get("compiler", "claferc")
+    if name == "claferc":
+        command, directory = java_tool(name)
+    elif name == "clafer":
+        executable = tool(name)
+        command = [executable] if executable else None
+        directory = os.path.dirname(os.path.realpath(executable)) if executable else None
+    else:
+        raise ValueError('compiler must be "claferc" (Java) or "clafer" (legacy Haskell).')
+    if command is None:
+        raise ValueError("{} was not found. Add the Clafer tools folder to PATH or set tools_path."
+                         .format(name))
+    return command, directory
 
 
 def is_clafer(view):
@@ -75,7 +110,10 @@ def parse_errors(output):
     for match, following in zip(matches, matches[1:] + [None]):
         end = following.start() if following else len(output)
         message = output[match.end():end].strip()
-        if match.group(1):
+        if match.group(6):
+            message = match.group(9) + ("\n" + message if message else "")
+            errors.append((match.group(6), int(match.group(7)), int(match.group(8)), message))
+        elif match.group(1):
             errors.append((match.group(1), int(match.group(2)), int(match.group(3)), message))
         elif match.group(4):
             errors.append((None, int(match.group(4)), int(match.group(5)), message))
@@ -160,15 +198,16 @@ class ClaferBuildCommand(sublime_plugin.WindowCommand):
         if not is_clafer(view):
             sublime.status_message("Clafer: not a Clafer model")
             return
-        clafer = tool("clafer")
-        if not clafer:
-            sublime.error_message("Clafer Tools: clafer was not found.\n\nAdd the folder of the "
-                                  "Clafer tools to PATH or set tools_path in the package settings.")
+        try:
+            command, directory = compiler_command()
+        except ValueError as error:
+            sublime.error_message("Clafer Tools: " + str(error))
             return
         file_name = view.file_name()
-        cmd = [clafer] + settings().get("clafer_args", []) + [os.path.basename(file_name)]
+        cmd = list(command)
         if validate:
-            cmd[1:1] = ["--validate", "--tooldir=" + tools_dir()]
+            cmd += ["--validate", "--tooldir=" + directory]
+        cmd += settings().get("clafer_args", []) + [os.path.basename(file_name)]
         clear_errors(file_name)
         panel = self.window.create_output_panel(PANEL)
         panel.settings().set("result_file_regex", RESULT_FILE)
@@ -195,7 +234,8 @@ class ClaferBuildCommand(sublime_plugin.WindowCommand):
             underline_links(panel)
             if errors and view.is_valid():
                 show_errors(self.window, view, errors)
-            sublime.status_message("Clafer: {} error(s)".format(len(errors)) if code else "Clafer: compiled")
+            sublime.status_message(("Clafer: {} error(s)".format(len(errors)) if errors else "Clafer: build failed")
+                                   if code else "Clafer: compiled")
         sublime.set_timeout(finish)
 
 
@@ -216,10 +256,14 @@ class ClaferInstancesCommand(sublime_plugin.WindowCommand):
                 return self.not_found("claferIG")
             cmd = [claferIG, os.path.basename(file_name)]
         else:
-            clafersg = tool("clafersg")
-            if not clafersg:
+            try:
+                command, _ = java_tool("clafersg")
+            except ValueError as error:
+                sublime.error_message("Clafer Tools: " + str(error))
+                return
+            if not command:
                 return self.not_found("clafersg")
-            cmd = [clafersg, "--repl", "--prettify", "--file", os.path.basename(file_name)]
+            cmd = command + ["--repl", "--prettify", "--file", os.path.basename(file_name)]
         if not sublime.find_resources("Terminus.sublime-settings"):
             sublime.error_message("Clafer Tools: the instance generators run in a Terminus tab.\n\n"
                                   "Install the package Terminus with Package Control.")

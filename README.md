@@ -22,7 +22,7 @@ In a Clafer model (`.cfr`):
   and its output in a panel. An error in a file that the model imports (`--import`, Clafer 0.5.4) is shown at the start
   of the model, with the file and the position in it, and in that file if it is open; double-click the error's underlined
   position in the panel, or press `F4`, to open the file at the error. The variant `Validate` (`ctrl+shift+b`) also validates the generated outputs
-  with Alloy and clafersg.
+  with the bundled Alloy validator (and native validation for explicit output).
 * Instance generation in a [Terminus](https://packagecontrol.io/packages/Terminus) tab:
   * Alloy-based instance generator (claferIG) `ctrl+i, g, a`
   * Choco-based instance generator (clafersg) `ctrl+i, g, c`
@@ -34,20 +34,58 @@ Installation
 1. Install [Sublime Text 4](https://www.sublimetext.com/download).
 2. In Sublime Text, install the packages `Clafer Tools` and `Terminus` with Package Control:
    `Tools > Command Palette > Package Control: Install Package`.
-3. Download a [binary distribution of the Clafer tools](https://wiselab.uwaterloo.ca/clafer-tools-binary-distributions)
-   and unpack it into a folder of your choice. The instance generators need Java 21 or later.
+3. Install Java 21 or later and add `java` to `PATH`. Use a Java 0.6.1 candidate built from
+   [the Java tools](https://github.com/gsdlab/chocosolver) with `claferc.jar` and `clafersg.jar`
+   together in a folder. [Java release packaging](https://github.com/gsdlab/chocosolver/pull/127)
+   also supplies `alloy6.2.0.jar`, required to validate Alloy output. The historical binary
+   distributions may contain only the Haskell compiler; select it explicitly as described below.
 4. Either add that folder to `PATH`, or set `tools_path` to it in
    `Preferences > Package Settings > Clafer Tools > Settings`.
 
 Settings
 --------
 
-* `tools_path`: the folder of the Clafer tools (`clafer`, `claferIG`, `clafersg`, `alloy6.2.0.jar`).
-  Empty (the default): use the tools on `PATH`.
-* `clafer_args`: the arguments of `clafer` for compilation; the model is added at the end.
-  Default: `["-m", "alloy", "-m", "choco", "-m", "html", "--self-contained"]`.
+* `tools_path`: the folder containing `claferc.jar`, `clafersg.jar` and `alloy6.2.0.jar`.
+  Empty (the default): search `PATH`. Within each folder, a Java tool's JAR is preferred
+  over its executable launcher. An earlier folder takes precedence over a later one.
+* `compiler`: `claferc` (the default) for Java, or `clafer` for legacy Haskell.
+  A missing Java compiler is reported; it does not select Haskell automatically.
+* `clafer_args`: the arguments of the selected compiler; the model is added at the end.
+  Default: `["-m", "alloy", "-m", "clafer", "-m", "html", "--self-contained"]`.
+  Validate adds `--validate` and `--tooldir` using the selected compiler's directory.
+
+Migration from older settings
+-----------------------------
+
+Existing user settings override package defaults. Remove `"-m", "choco"` from custom
+`clafer_args` when switching to Java. The Choco instance command already reads `.cfr`
+directly; it needs no generated `.js`. Existing `.js` models remain supported by
+`clafersg`. Other custom compiler arguments are passed through unchanged.
+
+For a workflow that still requires JavaScript export or an older installation, select
+Haskell explicitly in the package's user settings:
+
+```json
+{
+    "compiler": "clafer",
+    "clafer_args": ["-m", "alloy", "-m", "choco", "-m", "html", "--self-contained"]
+}
+```
+
+Keep that compiler separately installed and set `tools_path` to its bundle when needed.
+The **Alloy instance command** still uses `claferIG`, which is not in the Java-only
+bundle. Migrating the compiler does not replace that command or change its semantics.
+
 
 Development
 -----------
 
 `syntax_test_clafer.cfr` tests the syntax: open it and run `Tools > Build With… > Syntax Tests`.
+
+`python -m unittest discover -s tests -v` checks command selection, path precedence,
+legacy settings, validation arguments and source-based instance generation. Set
+`CLAFER_TEST_BUNDLE` to a directory containing `claferc.jar` and `alloy6.2.0.jar` to
+also compile and validate a real imported model and check its diagnostics. The
+Sublime UI is stubbed in these tests; the compiler and validator subprocesses are real.
+CI requires that integration check on Linux, Windows and Apple Silicon. Intel
+macOS is available through the manual workflow option.

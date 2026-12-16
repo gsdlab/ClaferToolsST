@@ -1,0 +1,56 @@
+name: Java compiler integration
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      intel_macos:
+        description: Run only Intel macOS compatibility checks
+        type: boolean
+        default: false
+permissions:
+  contents: read
+concurrency:
+  group: test-${{ github.ref }}-${{ inputs.intel_macos || false }}
+  cancel-in-progress: true
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: ${{ fromJSON(github.event_name == 'workflow_dispatch' && inputs.intel_macos && '["macos-26-intel"]' || '["ubuntu-latest","windows-latest","macos-15"]') }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
+        working-directory: sublime
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: sublime
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: gsdlab/chocosolver
+          ref: 7cd673f4f20468950efd35498ecd9cc1485bf004
+          path: java-tools
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+          cache-dependency-path: java-tools/**/pom.xml
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.12'
+      - name: Package the pinned Java compiler
+        working-directory: java-tools
+        run: mvn -B -ntp -pl frontend -am -DskipTests package
+      - name: Prepare compiler and validator
+        run: python tests/prepare_bundle.py ../java-tools ../compiler-bundle
+      - name: Verify compiler selection and real compilation
+        env:
+          CLAFER_TEST_BUNDLE: ../compiler-bundle
+        run: python -m unittest discover -s tests -v
