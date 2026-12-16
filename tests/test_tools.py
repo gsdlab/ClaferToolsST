@@ -180,6 +180,12 @@ class ToolsTest(unittest.TestCase):
                           '--repl', '--prettify', '--file', self.model.name], args['cmd'])
 
     def test_alloy_command_keeps_keybinding_and_uses_java_solver(self):
+        keymap = json.loads(re.sub(r'^\s*//.*$', '', (ROOT / 'Default.sublime-keymap').read_text(encoding='utf-8'), flags=re.M))
+        commands = json.loads((ROOT / 'Default.sublime-commands').read_text(encoding='utf-8'))
+        self.assertTrue(any(entry.get('keys') == ['ctrl+i', 'g', 'a'] and entry.get('command') == 'clafer_instances'
+                            and entry.get('args') == {'backend': 'alloy'} for entry in keymap))
+        self.assertTrue(any(entry.get('command') == 'clafer_instances'
+                            and entry.get('args') == {'backend': 'alloy'} for entry in commands))
         (self.bundle / 'clafersg.jar').touch()
         self.executable(self.bundle, 'claferIG')
         command = tools.ClaferInstancesCommand(); command.window = self.window
@@ -228,7 +234,7 @@ class ToolsTest(unittest.TestCase):
             result = subprocess.run(args['cmd'], cwd=args['cwd'], env=env, input=input,
                                     text=True, encoding='utf-8', capture_output=True, timeout=45)
             self.assertEqual(0, result.returncode, result.stdout + result.stderr)
-            self.assertNotRegex(result.stdout + result.stderr, r'Exception|Unknown command|Unknown option')
+            self.assertNotRegex(result.stdout + result.stderr, r'Exception|Unknown command|Unhandled command|Unknown option')
             return result.stdout
 
         output = run('n\ncheck\nS 2\nr\nn\nq\n')
@@ -237,7 +243,7 @@ class ToolsTest(unittest.TestCase):
         self.assertIn('1 with a counterexample', output)
         self.assertIn('Global scope set to 2', output)
         self.model.write_text('//# OPTIONS --tl=2\nActive ?\n[ initially no Active ]\n[ X some Active ]\n', encoding='utf-8')
-        output = run('tl 2\nfork 1\nq\n')
+        output = run('tl 2\nn\nfork 1\nq\n')
         self.assertIn('=== Trace 1 Begin ===', output)
         self.assertIn('--- State 1 ---', output)
         self.assertIn('maximum trace length is 2', output)
