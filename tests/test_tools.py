@@ -94,7 +94,8 @@ class ToolsTest(unittest.TestCase):
             ('status_message', self.messages.append), ('error_message', self.errors.append),
             ('set_timeout', lambda fn: fn()), ('find_resources', lambda name: ['Terminus.sublime-settings'])):
             self.enterContext(patch.object(sublime, target, value, create=True))
-        self.enterContext(patch.object(tools.threading, 'Thread', ImmediateThread))
+        # Stub only the plugin's worker; Windows subprocess readers need real threads.
+        self.enterContext(patch.object(tools, 'threading', types.SimpleNamespace(Thread=ImmediateThread)))
         self.enterContext(patch.object(tools, 'clear_errors'))
         self.enterContext(patch.object(tools, 'underline_links'))
         self.enterContext(patch.object(tools, 'show_errors', lambda w, v, e: self.diagnostics.extend(e)))
