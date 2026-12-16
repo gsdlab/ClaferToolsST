@@ -21,7 +21,7 @@ sys.modules.update(sublime=sublime, sublime_plugin=sublime_plugin)
 spec = importlib.util.spec_from_file_location('clafer_tools', ROOT / 'clafer_tools.py')
 tools = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(tools)
-DEFAULTS = json.loads(re.sub(r'^\s*//.*$', '', (ROOT / tools.SETTINGS).read_text(), flags=re.M))
+DEFAULTS = json.loads(re.sub(r'^\s*//.*$', '', (ROOT / tools.SETTINGS).read_text(encoding='utf-8'), flags=re.M))
 
 
 class ImmediateThread:
@@ -84,7 +84,7 @@ class ToolsTest(unittest.TestCase):
     def setUp(self):
         self.temporary = tempfile.TemporaryDirectory(prefix='sublime tools ')
         self.addCleanup(self.temporary.cleanup)
-        self.directory = Path(self.temporary.name)
+        self.directory = Path(self.temporary.name).resolve()
         self.bundle = self.directory / 'Java tools'; self.bundle.mkdir()
         self.config = dict(DEFAULTS, tools_path=str(self.bundle))
         self.messages, self.errors, self.diagnostics = [], [], []
@@ -182,21 +182,59 @@ class ToolsTest(unittest.TestCase):
         self.build.run()
         self.assertIn('compiler must be', self.errors[0])
 
+    def test_empty_path_entries_do_not_search_working_directory(self):
+        cwd_dir = self.directory / 'working dir'; cwd_dir.mkdir()
+        (cwd_dir / 'claferc.jar').touch()
+        self.executable(cwd_dir, 'claferc')
+        self.config['tools_path'] = ''
+        os.environ['PATH'] = os.pathsep
+        previous = os.getcwd()
+        os.chdir(cwd_dir)
+        self.addCleanup(os.chdir, previous)
+        self.assertEqual((None, None), tools.java_tool('claferc'))
+        self.config['tools_path'] = str(self.bundle)
+        os.environ['PATH'] = ''
+        self.assertEqual((None, None), tools.java_tool('claferc'))
+
+    def test_quoted_windows_path_entry_is_resolved(self):
+        (self.bundle / 'claferc.jar').touch()
+        self.config['tools_path'] = ''
+        os.environ['PATH'] = '"{}"{}'.format(self.bundle, os.pathsep)
+        with patch.object(tools.os, 'name', 'nt'), patch.object(tools.shutil, 'which', return_value='java-runtime'):
+            command, folder = tools.java_tool('claferc')
+        self.assertEqual(['java-runtime', '-jar', str(self.bundle / 'claferc.jar')], command)
+        self.assertEqual(str(self.bundle), folder)
+
+    def test_symlinked_jar_resolves_real_tooldir(self):
+        real_jar = self.bundle / 'claferc.jar'
+        real_jar.touch()
+        links = self.directory / 'links'; links.mkdir()
+        link = links / 'claferc.jar'
+        try:
+            link.symlink_to(real_jar)
+        except OSError:
+            self.skipTest('Symlinks are not permitted in this environment')
+        self.config['tools_path'] = str(links)
+        with patch.object(tools.shutil, 'which', return_value='java-runtime'):
+            command, folder = tools.compiler_command()
+        self.assertEqual(['java-runtime', '-jar', str(link)], command)
+        self.assertEqual(str(self.bundle), folder)
+
     def test_native_and_legacy_diagnostic_locations(self):
         output = ("C:/models with spaces/lib.cfr:2:5: Unknown name\n"
                   "More detail\n"
-                  "https://example.org/lib.cfr:3:7: Missing superclafer\n"
+                  "https://example.org:8080/lib.cfr:3:7: Missing superclafer (see other.cfr:9:1: note)\n"
                   "Compile error at old.cfr:4:9...\nOld message\n"
                   "Parse failed at line 6 column 2...\nParse message\n"
                   "Error...\nGeneral failure\n")
         self.assertEqual([
             ('C:/models with spaces/lib.cfr', 2, 5, 'Unknown name\nMore detail'),
-            ('https://example.org/lib.cfr', 3, 7, 'Missing superclafer'),
+            ('https://example.org:8080/lib.cfr', 3, 7, 'Missing superclafer (see other.cfr:9:1: note)'),
             ('old.cfr', 4, 9, 'Old message'),
             (None, 6, 2, 'Parse message'), (None, 0, 0, 'General failure')], tools.parse_errors(output))
         links = [m.groups() for m in re.finditer(tools.RESULT_FILE, output, re.M)]
         self.assertEqual([('C:/models with spaces/lib.cfr', '2', '5'),
-                          ('https://example.org/lib.cfr', '3', '7'), ('old.cfr', '4', '9')], links)
+                          ('https://example.org:8080/lib.cfr', '3', '7'), ('old.cfr', '4', '9')], links)
 
     @unittest.skipUnless(BUNDLE, 'Set CLAFER_TEST_BUNDLE for the real compiler integration')
     def test_real_compile_validate_and_imported_diagnostics(self):

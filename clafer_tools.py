@@ -21,9 +21,9 @@ REGIONS = "clafer_errors"
 # position prints "Error...". Java semantic errors use "file:line:column: message".
 ERROR = re.compile(
     r"^(?:Compile error|Parse failed) at (?:(.+):(\d+):(\d+)|line (\d+) column (\d+))\.\.\.$"
-    r"|^Error\.\.\.$|^(.+):(\d+):(\d+):[ \t]+([^\n]*)$", re.M)
+    r"|^Error\.\.\.$|^(.+?):(\d+):(\d+):[ \t]+([^\n]*)$", re.M)
 # Keep file, line and column in groups 1, 2 and 3 for Sublime's result navigation.
-RESULT_FILE = r"^(?:(?:Compile error|Parse failed) at )?(.+):(\d+):(\d+)(?:\.\.\.|:[ \t]+.*)$"
+RESULT_FILE = r"^(?:(?:Compile error|Parse failed) at )?(.+?):(\d+):(\d+)(?:\.\.\.|:[ \t]+.*)$"
 LINKS = "clafer_links"
 
 # The views with the errors of each model by file name, to clear them on the next build.
@@ -39,7 +39,8 @@ def tools_env():
     env = os.environ.copy()
     configured = os.path.expanduser(settings().get("tools_path") or "")
     if configured:
-        env["PATH"] = configured + os.pathsep + env.get("PATH", "")
+        existing = env.get("PATH", "")
+        env["PATH"] = configured + os.pathsep + existing if existing else configured
     env.setdefault("PATH", os.defpath)
     return env
 
@@ -59,15 +60,20 @@ def java_tool(name):
     """Resolve a Java tool in PATH order, preferring its JAR within each folder.
     Launch JARs directly so Windows needs no shell and arguments remain separate.
     """
-    for directory in tools_env()["PATH"].split(os.pathsep):
-        directory = os.path.abspath(directory or os.curdir)
+    path = tools_env()["PATH"]
+    for directory in path.split(os.pathsep):
+        if os.name == "nt":
+            directory = directory.strip('"')
+        if not directory:
+            continue
+        directory = os.path.abspath(directory)
         jar = os.path.join(directory, name + ".jar")
         if os.path.isfile(jar):
-            java = shutil.which("java", path=tools_env()["PATH"])
+            java = shutil.which("java", path=path)
             if not java:
                 raise ValueError("Java was not found. Install Java 21 or later and add it to PATH.")
             flags = ["--enable-native-access=ALL-UNNAMED"] if name == "clafersg" else []
-            return [java] + flags + ["-jar", jar], directory
+            return [java] + flags + ["-jar", jar], os.path.dirname(os.path.realpath(jar))
         executable = os.path.join(directory, name + (".exe" if os.name == "nt" else ""))
         if os.path.isfile(executable) and os.access(executable, os.X_OK):
             return [executable], os.path.dirname(os.path.realpath(executable))
