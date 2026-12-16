@@ -1,0 +1,224 @@
+"""Test command selection and the real compiler subprocess; only Sublime's UI is stubbed."""
+import importlib.util
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import sys
+import tempfile
+import types
+import unittest
+from unittest.mock import patch
+
+ROOT = Path(__file__).resolve().parents[1]
+BUNDLE = os.environ.get('CLAFER_TEST_BUNDLE')
+JAVA = shutil.which('java')
+sublime = types.ModuleType('sublime')
+sublime_plugin = types.ModuleType('sublime_plugin')
+sublime_plugin.WindowCommand = type('WindowCommand', (), {})
+sys.modules.update(sublime=sublime, sublime_plugin=sublime_plugin)
+spec = importlib.util.spec_from_file_location('clafer_tools', ROOT / 'clafer_tools.py')
+tools = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(tools)
+DEFAULTS = json.loads(re.sub(r'^\s*//.*$', '', (ROOT / tools.SETTINGS).read_text(), flags=re.M))
+
+
+class ImmediateThread:
+    def __init__(self, target, args, daemon):
+        self.target, self.args = target, args
+
+    def start(self):
+        self.target(*self.args)
+
+
+class Settings(dict):
+    def set(self, key, value):
+        self[key] = value
+
+
+class Panel:
+    def __init__(self):
+        self.output, self.configuration = '', Settings()
+
+    def settings(self):
+        return self.configuration
+
+    def run_command(self, command, args):
+        assert command == 'append'
+        self.output += args['characters']
+
+
+class View:
+    def __init__(self, path):
+        self.path = path
+
+    def file_name(self):
+        return str(self.path)
+
+    def match_selector(self, point, selector):
+        return selector == 'source.clafer'
+
+    def is_valid(self):
+        return True
+
+    def is_dirty(self):
+        return False
+
+
+class Window:
+    def __init__(self, view):
+        self.view, self.panel, self.commands = view, Panel(), []
+
+    def active_view(self):
+        return self.view
+
+    def create_output_panel(self, name):
+        return self.panel
+
+    def run_command(self, name, args):
+        self.commands.append((name, args))
+
+
+class ToolsTest(unittest.TestCase):
+    def setUp(self):
+        self.temporary = tempfile.TemporaryDirectory(prefix='sublime tools ')
+        self.addCleanup(self.temporary.cleanup)
+        self.directory = Path(self.temporary.name)
+        self.bundle = self.directory / 'Java tools'; self.bundle.mkdir()
+        self.config = dict(DEFAULTS, tools_path=str(self.bundle))
+        self.messages, self.errors, self.diagnostics = [], [], []
+        for target, value in (
+            ('load_settings', lambda name: self.config),
+            ('status_message', self.messages.append), ('error_message', self.errors.append),
+            ('set_timeout', lambda fn: fn()), ('find_resources', lambda name: ['Terminus.sublime-settings'])):
+            self.enterContext(patch.object(sublime, target, value, create=True))
+        self.enterContext(patch.object(tools.threading, 'Thread', ImmediateThread))
+        self.enterContext(patch.object(tools, 'clear_errors'))
+        self.enterContext(patch.object(tools, 'underline_links'))
+        self.enterContext(patch.object(tools, 'show_errors', lambda w, v, e: self.diagnostics.extend(e)))
+        # No real system compiler can be selected by an accidental lookup.
+        self.enterContext(patch.dict(os.environ, {'PATH': '', 'JAVA_TOOL_OPTIONS': '-Dclafer.executable=missing-sublime-test-compiler'}))
+        self.model = self.directory / 'models with spaces' / 'model & example.cfr'
+        self.model.parent.mkdir()
+        self.model.write_text('A\n', encoding='utf-8')
+        self.window = Window(View(self.model))
+        self.build = tools.ClaferBuildCommand(); self.build.window = self.window
+
+    def executable(self, directory, name):
+        path = directory / (name + ('.exe' if os.name == 'nt' else ''))
+        path.write_bytes(b'placeholder')
+        path.chmod(0o755)
+        return path
+
+    def test_default_does_not_choose_installed_legacy_compiler(self):
+        self.executable(self.bundle, 'clafer')
+        self.build.run()
+        self.assertIn('claferc was not found', self.errors[0])
+        self.assertEqual([], self.window.commands)
+
+    def test_missing_java_is_actionable(self):
+        (self.bundle / 'claferc.jar').touch()
+        self.build.run()
+        self.assertIn('Java 21', self.errors[0])
+
+    def test_jar_preference_and_path_directory_precedence(self):
+        first = self.directory / 'first'; first.mkdir()
+        earlier = self.executable(first, 'claferc')
+        self.executable(self.bundle, 'claferc')
+        (self.bundle / 'claferc.jar').touch()
+        self.config['tools_path'] = ''
+        os.environ['PATH'] = os.pathsep.join(map(str, [first, self.bundle]))
+        self.assertEqual([str(earlier)], tools.compiler_command()[0])
+        self.config['tools_path'] = str(self.bundle)
+        with patch.object(tools.shutil, 'which', return_value='java-runtime'):
+            command, folder = tools.compiler_command()
+        self.assertEqual(['java-runtime', '-jar', str(self.bundle / 'claferc.jar')], command)
+        self.assertEqual(str(self.bundle), folder)
+
+    def test_explicit_legacy_preserves_custom_arguments_and_validation(self):
+        executable = self.executable(self.bundle, 'clafer')
+        arguments = ['-m', 'choco', '-m', 'HTML', '--meta-data']
+        self.config.update(compiler='clafer', clafer_args=arguments)
+        with patch.object(self.build, 'compile') as compile:
+            self.build.run(validate=True)
+        command = compile.call_args.args[0]
+        self.assertEqual([str(executable), '--validate', '--tooldir=' + str(self.bundle)] + arguments + [self.model.name], command)
+        self.assertEqual(['-m', 'choco', '-m', 'HTML', '--meta-data'], arguments)
+
+    def test_java_validation_arguments_follow_jar_not_java_executable(self):
+        (self.bundle / 'claferc.jar').touch()
+        with patch.object(tools.shutil, 'which', return_value='java-runtime'), patch.object(self.build, 'compile') as compile:
+            self.build.run(validate=True)
+        command = compile.call_args.args[0]
+        self.assertEqual(['java-runtime', '-jar', str(self.bundle / 'claferc.jar')], command[:3])
+        self.assertEqual(['--validate', '--tooldir=' + str(self.bundle)], command[3:5])
+        self.assertEqual(self.model.name, command[-1])
+        self.assertNotIn('choco', command)
+
+    def test_custom_validation_options_keep_their_precedence(self):
+        (self.bundle / 'claferc.jar').touch()
+        self.config['clafer_args'] = ['--tooldir=custom validator', '-m', 'alloy']
+        with patch.object(tools.shutil, 'which', return_value='java-runtime'), patch.object(self.build, 'compile') as compile:
+            self.build.run(validate=True)
+        command = compile.call_args.args[0]
+        self.assertGreater(command.index('--tooldir=custom validator'), command.index('--tooldir=' + str(self.bundle)))
+
+    def test_instance_generation_uses_source_and_java_jar(self):
+        (self.bundle / 'clafersg.jar').touch()
+        command = tools.ClaferInstancesCommand(); command.window = self.window
+        with patch.object(tools.shutil, 'which', return_value='java-runtime'):
+            command.run()
+        name, args = self.window.commands[-1]
+        self.assertEqual('terminus_open', name)
+        self.assertEqual(['java-runtime', '--enable-native-access=ALL-UNNAMED', '-jar', str(self.bundle / 'clafersg.jar'),
+                          '--repl', '--prettify', '--file', self.model.name], args['cmd'])
+
+    def test_unknown_compiler_is_not_silently_selected(self):
+        self.config['compiler'] = 'typo'
+        self.build.run()
+        self.assertIn('compiler must be', self.errors[0])
+
+    def test_native_and_legacy_diagnostic_locations(self):
+        output = ("C:/models with spaces/lib.cfr:2:5: Unknown name\n"
+                  "More detail\n"
+                  "https://example.org/lib.cfr:3:7: Missing superclafer\n"
+                  "Compile error at old.cfr:4:9...\nOld message\n"
+                  "Parse failed at line 6 column 2...\nParse message\n"
+                  "Error...\nGeneral failure\n")
+        self.assertEqual([
+            ('C:/models with spaces/lib.cfr', 2, 5, 'Unknown name\nMore detail'),
+            ('https://example.org/lib.cfr', 3, 7, 'Missing superclafer'),
+            ('old.cfr', 4, 9, 'Old message'),
+            (None, 6, 2, 'Parse message'), (None, 0, 0, 'General failure')], tools.parse_errors(output))
+        links = [m.groups() for m in re.finditer(tools.RESULT_FILE, output, re.M)]
+        self.assertEqual([('C:/models with spaces/lib.cfr', '2', '5'),
+                          ('https://example.org/lib.cfr', '3', '7'), ('old.cfr', '4', '9')], links)
+
+    @unittest.skipUnless(BUNDLE, 'Set CLAFER_TEST_BUNDLE for the real compiler integration')
+    def test_real_compile_validate_and_imported_diagnostics(self):
+        self.assertTrue(JAVA, 'Java must be installed for the integration test')
+        for name in ('claferc.jar', 'alloy6.2.0.jar'):
+            shutil.copyfile(Path(BUNDLE) / name, self.bundle / name)
+        os.environ['PATH'] = str(Path(JAVA).parent)
+        library = self.model.parent / 'library.cfr'
+        library.write_text('abstract Base\n  child ?\n', encoding='utf-8')
+        self.model.write_text('//# OPTIONS --import=library.cfr\n// résumé\nA : Base\n[ some A.child ]\n', encoding='utf-8')
+        self.build.run(validate=True)
+        self.assertFalse(self.errors, self.errors)
+        self.assertEqual('Clafer: compiled', self.messages[-1], self.window.panel.output)
+        for suffix in ('.als', '.des.cfr', '.html'):
+            self.assertTrue(self.model.with_suffix(suffix).is_file(), suffix)
+        self.assertFalse(self.model.with_suffix('.js').exists())
+        library.write_text('abstract Base\n  child : Missing\n', encoding='utf-8')
+        self.build.run()
+        self.assertTrue(self.diagnostics, self.window.panel.output)
+        self.assertTrue(any('library.cfr' in (file or '') and line == 2 and 'Missing' in message
+                            for file, line, column, message in self.diagnostics), self.diagnostics)
+        self.assertNotEqual('Clafer: compiled', self.messages[-1])
+        self.assertEqual(str(self.model.parent), self.window.panel.configuration['result_base_dir'])
+        self.assertNotIn('missing-sublime-test-compiler, which could not be run', self.window.panel.output)
+
+
+if __name__ == '__main__':
+    unittest.main()
