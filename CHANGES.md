@@ -1,5 +1,7 @@
 # Release 0.6.1 unreleased
 
+* Run the existing Alloy instance command and keybinding through Java clafersg, without requiring claferIG. Test static and temporal Alloy sessions through the Terminus command on Linux, Windows and Apple Silicon.
+
 * Compile and validate with the Java compiler (`claferc`) by default, with explicit legacy compiler selection. Default outputs are Alloy, explicit Clafer and HTML; instance generation reads the source model directly.
 * Launch compiler and Choco solution-generator JARs directly when installed, including on Windows and in folders containing spaces. Validation locates its tools beside the selected compiler.
 * Preserve custom compiler arguments and document migration of JavaScript-export settings. Failed builds without source diagnostics now report failure in the status bar.

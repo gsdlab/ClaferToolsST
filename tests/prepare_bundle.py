@@ -1,4 +1,4 @@
-"""Prepare the pinned Java compiler and validator used by the integration check."""
+"""Prepare the pinned Java compiler, solver and validator used by the integration check."""
 import hashlib
 from pathlib import Path
 import shutil
@@ -7,10 +7,11 @@ import urllib.request
 
 source, bundle = map(Path, sys.argv[1:])
 bundle.mkdir(parents=True, exist_ok=True)
-jars = list((source / 'frontend/target').glob('*-jar-with-dependencies.jar'))
-if len(jars) != 1:
-    raise RuntimeError('Build exactly one packaged Java compiler first')
-shutil.copyfile(jars[0], bundle / 'claferc.jar')
+for module, name in [('frontend', 'claferc.jar'), ('solver', 'clafersg.jar')]:
+    jars = list((source / module / 'target').glob('*-jar-with-dependencies.jar'))
+    if len(jars) != 1:
+        raise RuntimeError('Build exactly one packaged ' + module + ' first')
+    shutil.copyfile(jars[0], bundle / name)
 url = 'https://repo.maven.apache.org/maven2/org/alloytools/org.alloytools.alloy.dist/6.2.0/org.alloytools.alloy.dist-6.2.0.jar'
 with urllib.request.urlopen(url, timeout=90) as response:
     validator = response.read()

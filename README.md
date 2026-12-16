@@ -24,7 +24,7 @@ In a Clafer model (`.cfr`):
   position in the panel, or press `F4`, to open the file at the error. The variant `Validate` (`ctrl+shift+b`) also validates the generated outputs
   with the bundled Alloy validator (and native validation for explicit output).
 * Instance generation in a [Terminus](https://packagecontrol.io/packages/Terminus) tab:
-  * Alloy-based instance generator (claferIG) `ctrl+i, g, a`
+  * Alloy-based instance generator (clafersg --backend alloy) `ctrl+i, g, a`
   * Choco-based instance generator (clafersg) `ctrl+i, g, c`
 * The Command Palette has the same commands under `Clafer:`.
 
@@ -73,8 +73,10 @@ Haskell explicitly in the package's user settings:
 ```
 
 Keep that compiler separately installed and set `tools_path` to its bundle when needed.
-The **Alloy instance command** still uses `claferIG`, which is not in the Java-only
-bundle. Migrating the compiler does not replace that command or change its semantics.
+The **Alloy instance command** runs `clafersg --backend alloy --repl` and no longer
+requires `claferIG`. It requires Clafer Tools 0.6.1 with static Alloy and solver
+compiler-option support. Both instance commands use the Java solver jar directly
+when installed, including on Windows.
 
 
 Development
@@ -84,8 +86,9 @@ Development
 
 `python -m unittest discover -s tests -v` checks command selection, path precedence,
 legacy settings, validation arguments and source-based instance generation. Set
-`CLAFER_TEST_BUNDLE` to a directory containing `claferc.jar` and `alloy6.2.0.jar` to
-also compile and validate a real imported model and check its diagnostics. The
-Sublime UI is stubbed in these tests; the compiler and validator subprocesses are real.
+`CLAFER_TEST_BUNDLE` to a directory containing `claferc.jar`, `clafersg.jar` and
+`alloy6.2.0.jar` to also compile and validate an imported model, check its diagnostics,
+and run static and temporal Alloy sessions. The Sublime UI and Terminus dispatch
+are stubbed; the captured command runs the real Java compiler, solver and validator.
 CI requires that integration check on Linux, Windows and Apple Silicon. Intel
 macOS is available through the manual workflow option.

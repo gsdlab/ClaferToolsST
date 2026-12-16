@@ -6,6 +6,7 @@ from pathlib import Path
 import re
 import shutil
 import sys
+import subprocess
 import tempfile
 import types
 import unittest
@@ -176,6 +177,69 @@ class ToolsTest(unittest.TestCase):
         self.assertEqual('terminus_open', name)
         self.assertEqual(['java-runtime', '--enable-native-access=ALL-UNNAMED', '-jar', str(self.bundle / 'clafersg.jar'),
                           '--repl', '--prettify', '--file', self.model.name], args['cmd'])
+
+    def test_alloy_command_keeps_keybinding_and_uses_java_solver(self):
+        (self.bundle / 'clafersg.jar').touch()
+        self.executable(self.bundle, 'claferIG')
+        command = tools.ClaferInstancesCommand(); command.window = self.window
+        with patch.object(tools.shutil, 'which', return_value='java-runtime'):
+            command.run(backend='alloy')
+        name, args = self.window.commands[-1]
+        self.assertEqual('terminus_open', name)
+        self.assertEqual(['java-runtime', '--enable-native-access=ALL-UNNAMED', '-jar', str(self.bundle / 'clafersg.jar'),
+                          '--backend', 'alloy', '--repl', '--prettify', '--file', self.model.name], args['cmd'])
+        self.assertEqual(str(self.model.parent), args['cwd'])
+        self.assertTrue(args['title'].endswith('(Alloy)'))
+        self.assertFalse(args['auto_close'])
+
+    def test_alloy_does_not_fall_back_to_retired_executable(self):
+        self.executable(self.bundle, 'claferIG')
+        command = tools.ClaferInstancesCommand(); command.window = self.window
+        command.run(backend='alloy')
+        self.assertIn('clafersg was not found', self.errors[0])
+        self.assertEqual([], self.window.commands)
+
+    def test_alloy_jar_requires_java(self):
+        (self.bundle / 'clafersg.jar').touch()
+        command = tools.ClaferInstancesCommand(); command.window = self.window
+        command.run(backend='alloy')
+        self.assertIn('Java 21', self.errors[0])
+        self.assertEqual([], self.window.commands)
+
+    @unittest.skipUnless(BUNDLE, 'Set CLAFER_TEST_BUNDLE for real Alloy sessions')
+    def test_real_alloy_static_and_temporal_sessions(self):
+        self.assertTrue(JAVA, 'Java must be installed for the integration test')
+        shutil.copyfile(Path(BUNDLE) / 'clafersg.jar', self.bundle / 'clafersg.jar')
+        os.environ['PATH'] = str(Path(JAVA).parent)
+        command = tools.ClaferInstancesCommand(); command.window = self.window
+        library = self.model.parent / 'library.cfr'
+        library.write_text('abstract Base\n  extra ?\n', encoding='utf-8')
+        self.model.write_text('//# OPTIONS --import=library.cfr\nFeature : Base\nassert [ no Feature.extra ]\n', encoding='utf-8')
+
+        def run(input):
+            command.run(backend='alloy')
+            self.assertFalse(self.errors, self.errors)
+            name, args = self.window.commands[-1]
+            self.assertEqual('terminus_open', name)
+            env = dict(os.environ, **args['env'])
+            env.pop('JDK_JAVA_OPTIONS', None)
+            env.pop('_JAVA_OPTIONS', None)
+            result = subprocess.run(args['cmd'], cwd=args['cwd'], env=env, input=input,
+                                    text=True, encoding='utf-8', capture_output=True, timeout=45)
+            self.assertEqual(0, result.returncode, result.stdout + result.stderr)
+            self.assertNotRegex(result.stdout + result.stderr, r'Exception|Unknown command|Unknown option')
+            return result.stdout
+
+        output = run('n\ncheck\nS 2\nr\nn\nq\n')
+        self.assertIn('=== Instance 1 Begin ===', output)
+        self.assertIn('Feature', output)
+        self.assertIn('1 with a counterexample', output)
+        self.assertIn('Global scope set to 2', output)
+        self.model.write_text('//# OPTIONS --tl=2\nActive ?\n[ initially no Active ]\n[ X some Active ]\n', encoding='utf-8')
+        output = run('tl 2\nfork 1\nq\n')
+        self.assertIn('=== Trace 1 Begin ===', output)
+        self.assertIn('--- State 1 ---', output)
+        self.assertIn('maximum trace length is 2', output)
 
     def test_unknown_compiler_is_not_silently_selected(self):
         self.config['compiler'] = 'typo'

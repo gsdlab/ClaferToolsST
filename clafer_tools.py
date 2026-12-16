@@ -241,7 +241,7 @@ class ClaferBuildCommand(sublime_plugin.WindowCommand):
 
 class ClaferInstancesCommand(sublime_plugin.WindowCommand):
     """Runs an instance generator for the model in the active view in a Terminus tab:
-    claferIG (Alloy) or clafersg's REPL (Choco)."""
+    clafersg's REPL with automatic or explicit Alloy selection."""
 
     def run(self, backend="choco"):
         view = self.window.active_view()
@@ -250,20 +250,15 @@ class ClaferInstancesCommand(sublime_plugin.WindowCommand):
         if view.is_dirty():
             view.run_command("save")
         file_name = view.file_name()
-        if backend == "alloy":
-            claferIG = tool("claferIG")
-            if not claferIG:
-                return self.not_found("claferIG")
-            cmd = [claferIG, os.path.basename(file_name)]
-        else:
-            try:
-                command, _ = java_tool("clafersg")
-            except ValueError as error:
-                sublime.error_message("Clafer Tools: " + str(error))
-                return
-            if not command:
-                return self.not_found("clafersg")
-            cmd = command + ["--repl", "--prettify", "--file", os.path.basename(file_name)]
+        try:
+            command, _ = java_tool("clafersg")
+        except ValueError as error:
+            sublime.error_message("Clafer Tools: " + str(error))
+            return
+        if not command:
+            return self.not_found("clafersg")
+        backend_args = ["--backend", "alloy"] if backend == "alloy" else []
+        cmd = command + backend_args + ["--repl", "--prettify", "--file", os.path.basename(file_name)]
         if not sublime.find_resources("Terminus.sublime-settings"):
             sublime.error_message("Clafer Tools: the instance generators run in a Terminus tab.\n\n"
                                   "Install the package Terminus with Package Control.")
