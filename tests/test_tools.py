@@ -143,7 +143,10 @@ class ToolsTest(unittest.TestCase):
         with patch.object(self.build, 'compile') as compile:
             self.build.run(validate=True)
         command = compile.call_args.args[0]
-        self.assertEqual([str(executable), '--validate', '--tooldir=' + str(self.bundle)] + arguments + [self.model.name], command)
+        self.assertEqual([str(executable), '--validate'], command[:2])
+        self.assertTrue(command[2].startswith('--tooldir='))
+        self.assertTrue(os.path.samefile(command[2].split('=', 1)[1], self.bundle))
+        self.assertEqual(arguments + [self.model.name], command[3:])
         self.assertEqual(['-m', 'choco', '-m', 'HTML', '--meta-data'], arguments)
 
     def test_java_validation_arguments_follow_jar_not_java_executable(self):
