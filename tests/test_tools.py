@@ -15,6 +15,7 @@ from unittest.mock import patch
 ROOT = Path(__file__).resolve().parents[1]
 BUNDLE = os.environ.get('CLAFER_TEST_BUNDLE')
 JAVA = shutil.which('java')
+SYSTEM_PATH = os.environ.get('PATH', os.defpath)
 sublime = types.ModuleType('sublime')
 sublime_plugin = types.ModuleType('sublime_plugin')
 sublime_plugin.WindowCommand = type('WindowCommand', (), {})
@@ -199,6 +200,78 @@ class ToolsTest(unittest.TestCase):
         self.assertTrue(args['title'].endswith('(Alloy)'))
         self.assertFalse(args['auto_close'])
 
+    def test_solver_launcher_precedes_jar_for_both_instance_commands(self):
+        launcher = self.bundle / ('clafersg.cmd' if os.name == 'nt' else 'clafersg')
+        launcher.touch(); launcher.chmod(0o755)
+        (self.bundle / 'clafersg.jar').touch()
+        command = tools.ClaferInstancesCommand(); command.window = self.window
+        with patch.object(tools.shutil, 'which', side_effect=AssertionError('Launcher owns Java lookup')):
+            self.assertEqual([str(launcher)], tools.java_tool('clafersg')[0])
+            for backend in ('choco', 'alloy'):
+                command.run(backend=backend)
+                name, args = self.window.commands[-1]
+                expected = [str(launcher)] + (['--backend', 'alloy'] if backend == 'alloy' else [])
+                expected += ['--repl', '--prettify', '--file', self.model.name]
+                self.assertEqual('terminus_open', name)
+                if os.name == 'nt':
+                    self.assertEqual(os.environ.get('COMSPEC', 'cmd.exe'), args['cmd'][0])
+                    self.assertEqual(' '.join('"' + value + '"' for value in expected), args['env']['CLAFER_LAUNCHER_COMMAND'])
+                else:
+                    self.assertEqual(expected, args['cmd'])
+        self.assertFalse(self.errors)
+
+    def test_launcher_setup_and_literal_model_name_reach_the_terminal_process(self):
+        launcher = self.bundle / ('clafersg.cmd' if os.name == 'nt' else 'clafersg')
+        (self.bundle / 'clafersg.jar').touch()
+        (self.bundle / 'capture.py').write_text(
+            'import json, os, sys\nprint(json.dumps(dict(setup=os.environ["CLAFER_TEST_SETUP"], args=sys.argv[1:])))',
+            encoding='utf-8')
+        launcher.write_text(
+            '@echo off\nset CLAFER_TEST_SETUP=from-launcher\n"%CLAFER_TEST_PYTHON%" "%~dp0capture.py" %*\nexit /b %errorlevel%\n'
+            if os.name == 'nt' else
+            '#!/bin/sh\nexport CLAFER_TEST_SETUP=from-launcher\nexec "$CLAFER_TEST_PYTHON" "$(dirname "$0")/capture.py" "$@"\n',
+            encoding='utf-8')
+        launcher.chmod(0o755)
+        model = self.model.with_name('model & %CLAFER_TEST_LITERAL% ! ^.cfr')
+        self.window.view.path = model
+        os.environ.update(PATH=SYSTEM_PATH, CLAFER_TEST_PYTHON=sys.executable, CLAFER_TEST_LITERAL='must-not-expand')
+        command = tools.ClaferInstancesCommand(); command.window = self.window
+        command.run(backend='alloy')
+        self.assertFalse(self.errors)
+        name, args = self.window.commands[-1]
+        result = subprocess.run(args['cmd'], cwd=args['cwd'], env=dict(os.environ, **args['env']),
+                                text=True, encoding='utf-8', capture_output=True, timeout=10)
+        self.assertEqual(0, result.returncode, result.stdout + result.stderr)
+        self.assertEqual(dict(setup='from-launcher', args=['--backend', 'alloy', '--repl', '--prettify', '--file', model.name]),
+                         json.loads(result.stdout))
+
+    def test_solver_launcher_respects_path_directory_precedence(self):
+        first = self.directory / 'first'; first.mkdir()
+        launcher_name = 'clafersg.cmd' if os.name == 'nt' else 'clafersg'
+        launcher = self.bundle / launcher_name
+        launcher.touch(); launcher.chmod(0o755)
+        earlier_jar = first / 'clafersg.jar'; earlier_jar.touch()
+        self.config['tools_path'] = str(first)
+        os.environ['PATH'] = str(self.bundle)
+        with patch.object(tools.shutil, 'which', return_value='java-runtime'):
+            self.assertEqual(['java-runtime', '--enable-native-access=ALL-UNNAMED', '-jar', str(earlier_jar)],
+                             tools.java_tool('clafersg')[0])
+        earlier_jar.unlink()
+        earlier_launcher = first / launcher_name
+        earlier_launcher.touch(); earlier_launcher.chmod(0o755)
+        (self.bundle / 'clafersg.jar').touch()
+        self.assertEqual([str(earlier_launcher)], tools.java_tool('clafersg')[0])
+
+    def test_windows_prefers_cmd_and_skips_unix_launcher(self):
+        launcher = self.bundle / 'clafersg.cmd'
+        unix = self.bundle / 'clafersg'; unix.touch(); unix.chmod(0o755)
+        with patch.object(tools.os, 'name', 'nt'):
+            self.assertEqual((None, None), tools.java_tool('clafersg'))
+        launcher.touch()
+        (self.bundle / 'clafersg.jar').touch()
+        with patch.object(tools.os, 'name', 'nt'):
+            self.assertEqual([str(launcher)], tools.java_tool('clafersg')[0])
+
     def test_alloy_does_not_fall_back_to_retired_executable(self):
         self.executable(self.bundle, 'claferIG')
         command = tools.ClaferInstancesCommand(); command.window = self.window
@@ -214,10 +287,26 @@ class ToolsTest(unittest.TestCase):
         self.assertEqual([], self.window.commands)
 
     @unittest.skipUnless(BUNDLE, 'Set CLAFER_TEST_BUNDLE for real Alloy sessions')
-    def test_real_alloy_static_and_temporal_sessions(self):
+    def test_real_alloy_static_and_temporal_sessions_with_jar(self):
+        self.run_alloy_sessions(use_launcher=False)
+
+    @unittest.skipUnless(BUNDLE, 'Set CLAFER_TEST_BUNDLE for real Alloy sessions')
+    def test_real_alloy_static_and_temporal_sessions_with_launcher(self):
+        self.run_alloy_sessions(use_launcher=True)
+
+    def run_alloy_sessions(self, use_launcher):
         self.assertTrue(JAVA, 'Java must be installed for the integration test')
+        bundle = self.bundle.with_name('Java tools & %CLAFER_TEST_LITERAL% ! bundle')
+        self.bundle.rename(bundle); self.bundle = bundle
+        self.config['tools_path'] = str(bundle)
+        model = self.model.with_name('model & %CLAFER_TEST_LITERAL% ! ^ example.cfr')
+        self.model.rename(model); self.model = model; self.window.view.path = model
         shutil.copyfile(Path(BUNDLE) / 'clafersg.jar', self.bundle / 'clafersg.jar')
-        os.environ['PATH'] = str(Path(JAVA).parent)
+        if use_launcher:
+            launcher = 'clafersg.cmd' if os.name == 'nt' else 'clafersg'
+            shutil.copy2(Path(BUNDLE) / launcher, self.bundle / launcher)
+        os.environ['PATH'] = str(Path(JAVA).parent) + os.pathsep + SYSTEM_PATH
+        os.environ['CLAFER_TEST_LITERAL'] = 'must-not-expand'
         command = tools.ClaferInstancesCommand(); command.window = self.window
         library = self.model.parent / 'library.cfr'
         library.write_text('abstract Base\n  extra ?\n', encoding='utf-8')

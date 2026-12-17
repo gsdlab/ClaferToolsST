@@ -57,9 +57,7 @@ def tool(name):
 
 
 def java_tool(name):
-    """Resolve a Java tool in PATH order, preferring its JAR within each folder.
-    Launch JARs directly so Windows needs no shell and arguments remain separate.
-    """
+    """Resolve tools in PATH order: prefer the solver launcher, but the compiler JAR."""
     path = tools_env()["PATH"]
     for directory in path.split(os.pathsep):
         if os.name == "nt":
@@ -67,6 +65,10 @@ def java_tool(name):
         if not directory:
             continue
         directory = os.path.abspath(directory)
+        if name == "clafersg":
+            launcher = os.path.join(directory, name + (".cmd" if os.name == "nt" else ""))
+            if os.path.isfile(launcher) and (os.name == "nt" or os.access(launcher, os.X_OK)):
+                return [launcher], os.path.dirname(os.path.realpath(launcher))
         jar = os.path.join(directory, name + ".jar")
         if os.path.isfile(jar):
             java = shutil.which("java", path=path)
@@ -78,6 +80,21 @@ def java_tool(name):
         if os.path.isfile(executable) and os.access(executable, os.X_OK):
             return [executable], os.path.dirname(os.path.realpath(executable))
     return None, None
+
+
+def solver_terminal(command, env):
+    """Run Windows batch launchers through cmd, preserving quoted arguments.
+    Environment expansion avoids a second round of terminal argument quoting or
+    percent expansion; disabling delayed expansion preserves exclamation marks.
+    """
+    if os.name == "nt" and command[0].lower().endswith((".cmd", ".bat")):
+        def quote(value):
+            value = re.sub(r'(\\*)"', lambda m: m[1] * 2 + '""', value)
+            value = re.sub(r'(\\+)$', lambda m: m[1] * 2, value)
+            return '"' + value + '"'
+        env["CLAFER_LAUNCHER_COMMAND"] = " ".join(quote(value) for value in command)
+        return [os.environ.get("COMSPEC", "cmd.exe"), "/d", "/v:off", "/c", "%CLAFER_LAUNCHER_COMMAND%"]
+    return command
 
 
 def compiler_command():
@@ -263,10 +280,11 @@ class ClaferInstancesCommand(sublime_plugin.WindowCommand):
             sublime.error_message("Clafer Tools: the instance generators run in a Terminus tab.\n\n"
                                   "Install the package Terminus with Package Control.")
             return
+        env = {"PATH": tools_env()["PATH"]}
         self.window.run_command("terminus_open", {
-            "cmd": cmd,
+            "cmd": solver_terminal(cmd, env),
             "cwd": os.path.dirname(file_name),
-            "env": {"PATH": tools_env()["PATH"]},
+            "env": env,
             "title": "{} ({})".format(os.path.basename(file_name), "Alloy" if backend == "alloy" else "Choco"),
             "auto_close": False,
         })

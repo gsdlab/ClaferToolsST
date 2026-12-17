@@ -46,8 +46,9 @@ Settings
 --------
 
 * `tools_path`: the folder containing `claferc.jar`, `clafersg.jar` and `alloy6.2.0.jar`.
-  Empty (the default): search `PATH`. Within each folder, a Java tool's JAR is preferred
-  over its executable launcher. An earlier folder takes precedence over a later one.
+  Empty (the default): search `PATH`. Within each folder, prefer the `clafersg` launcher
+  (`clafersg.cmd` on Windows), falling back to its jar when the launcher is absent.
+  The compiler still prefers `claferc.jar` over its launcher. An earlier folder takes precedence over a later one.
 * `compiler`: `claferc` (the default) for Java, or `clafer` for legacy Haskell.
   A missing Java compiler is reported; it does not select Haskell automatically.
 * `clafer_args`: the arguments of the selected compiler; the model is added at the end.
@@ -75,8 +76,8 @@ Haskell explicitly in the package's user settings:
 Keep that compiler separately installed and set `tools_path` to its bundle when needed.
 The **Alloy instance command** runs `clafersg --backend alloy --repl` and no longer
 requires `claferIG`. It requires Clafer Tools 0.6.1 with static Alloy and solver
-compiler-option support. Both instance commands use the Java solver jar directly
-when installed, including on Windows.
+compiler-option support. Both instance commands prefer the solver launcher, preserving its Java options
+and native solver setup, and use the jar only as a fallback.
 
 
 Development
@@ -86,9 +87,9 @@ Development
 
 `python -m unittest discover -s tests -v` checks command selection, path precedence,
 legacy settings, validation arguments and source-based instance generation. Set
-`CLAFER_TEST_BUNDLE` to a directory containing `claferc.jar`, `clafersg.jar` and
-`alloy6.2.0.jar` to also compile and validate an imported model, check its diagnostics,
-and run static and temporal Alloy sessions. The Sublime UI and Terminus dispatch
+`CLAFER_TEST_BUNDLE` to a directory containing `claferc.jar`, `clafersg.jar`,
+`clafersg`, `clafersg.cmd` and `alloy6.2.0.jar` to also compile and validate an imported model, check its diagnostics,
+and run static and temporal Alloy sessions through both the launcher and jar fallback. The Sublime UI and Terminus dispatch
 are stubbed; the captured command runs the real Java compiler, solver and validator.
 CI requires that integration check on Linux, Windows and Apple Silicon. Intel
 macOS is available through the manual workflow option.

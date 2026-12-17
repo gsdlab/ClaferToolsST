@@ -12,6 +12,8 @@ for module, name in [('frontend', 'claferc.jar'), ('solver', 'clafersg.jar')]:
     if len(jars) != 1:
         raise RuntimeError('Build exactly one packaged ' + module + ' first')
     shutil.copyfile(jars[0], bundle / name)
+for launcher in ('solver/clafersg', 'release/clafersg.cmd'):
+    shutil.copy2(source / launcher, bundle / Path(launcher).name)
 url = 'https://repo.maven.apache.org/maven2/org/alloytools/org.alloytools.alloy.dist/6.2.0/org.alloytools.alloy.dist-6.2.0.jar'
 with urllib.request.urlopen(url, timeout=90) as response:
     validator = response.read()
