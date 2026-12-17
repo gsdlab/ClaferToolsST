@@ -134,10 +134,55 @@ class ToolsTest(unittest.TestCase):
         os.environ['PATH'] = os.pathsep.join(map(str, [first, self.bundle]))
         self.assertEqual([str(earlier)], tools.compiler_command()[0])
         self.config['tools_path'] = str(self.bundle)
-        with patch.object(tools.shutil, 'which', return_value='java-runtime'):
+        # The launcher beside the jar owns the JVM options.
+        with patch.object(tools.shutil, 'which', side_effect=AssertionError('Launcher owns Java lookup')):
             command, folder = tools.compiler_command()
-        self.assertEqual(['java-runtime', '-jar', str(self.bundle / 'claferc.jar')], command)
+        self.assertEqual([str(self.bundle / ('claferc.exe' if os.name == 'nt' else 'claferc'))], command)
         self.assertEqual(str(self.bundle), folder)
+
+    def test_compiler_launcher_precedes_jar_and_jar_is_the_fallback(self):
+        launcher = self.bundle / ('claferc.cmd' if os.name == 'nt' else 'claferc')
+        (self.bundle / 'claferc.jar').touch()
+        with patch.object(tools.shutil, 'which', return_value='java-runtime'):
+            self.assertEqual(['java-runtime', '-jar', str(self.bundle / 'claferc.jar')], tools.compiler_command()[0])
+        launcher.touch(); launcher.chmod(0o755)
+        with patch.object(tools.shutil, 'which', side_effect=AssertionError('Launcher owns Java lookup')):
+            command, folder = tools.compiler_command()
+        self.assertEqual([str(launcher)], command)
+        self.assertEqual(str(self.bundle), folder)
+
+    def test_windows_prefers_compiler_cmd_and_skips_unix_launcher(self):
+        unix = self.bundle / 'claferc'; unix.touch(); unix.chmod(0o755)
+        with patch.object(tools.os, 'name', 'nt'):
+            self.assertEqual((None, None), tools.java_tool('claferc'))
+        launcher = self.bundle / 'claferc.cmd'; launcher.touch()
+        (self.bundle / 'claferc.jar').touch()
+        with patch.object(tools.os, 'name', 'nt'):
+            self.assertEqual([str(launcher)], tools.java_tool('claferc')[0])
+
+    def test_compiler_launcher_receives_validation_and_literal_model_name(self):
+        launcher = self.bundle / ('claferc.cmd' if os.name == 'nt' else 'claferc')
+        (self.bundle / 'claferc.jar').touch()
+        (self.bundle / 'capture.py').write_text(
+            'import json, os, sys\nprint(json.dumps(dict(setup=os.environ["CLAFER_TEST_SETUP"], args=sys.argv[1:])))\nsys.exit(0)',
+            encoding='utf-8')
+        launcher.write_text(
+            '@echo off\nset CLAFER_TEST_SETUP=from-launcher\n"%CLAFER_TEST_PYTHON%" "%~dp0capture.py" %*\nexit /b %errorlevel%\n'
+            if os.name == 'nt' else
+            '#!/bin/sh\nexport CLAFER_TEST_SETUP=from-launcher\nexec "$CLAFER_TEST_PYTHON" "$(dirname "$0")/capture.py" "$@"\n',
+            encoding='utf-8')
+        launcher.chmod(0o755)
+        model = self.model.with_name('model & %CLAFER_TEST_LITERAL% ! ^.cfr')
+        model.write_text('A\n', encoding='utf-8')
+        self.window.view.path = model
+        os.environ.update(PATH=SYSTEM_PATH, CLAFER_TEST_PYTHON=sys.executable, CLAFER_TEST_LITERAL='must-not-expand')
+        self.build.run(validate=True)
+        self.assertFalse(self.errors, self.errors)
+        output = self.window.panel.output
+        captured = json.loads(next(line for line in output.splitlines() if line.startswith('{')))
+        self.assertEqual('from-launcher', captured['setup'])
+        self.assertEqual(['--validate', '--tooldir=' + str(self.bundle)] + self.config.get('clafer_args', []) + [model.name],
+                         captured['args'])
 
     def test_explicit_legacy_preserves_custom_arguments_and_validation(self):
         executable = self.executable(self.bundle, 'clafer')
@@ -398,9 +443,19 @@ class ToolsTest(unittest.TestCase):
 
     @unittest.skipUnless(BUNDLE, 'Set CLAFER_TEST_BUNDLE for the real compiler integration')
     def test_real_compile_validate_and_imported_diagnostics(self):
+        self.real_compile(use_launcher=False)
+
+    @unittest.skipUnless(BUNDLE, 'Set CLAFER_TEST_BUNDLE for the real compiler integration')
+    def test_real_compile_validate_and_imported_diagnostics_with_launcher(self):
+        self.real_compile(use_launcher=True)
+
+    def real_compile(self, use_launcher):
         self.assertTrue(JAVA, 'Java must be installed for the integration test')
         for name in ('claferc.jar', 'alloy6.2.0.jar'):
             shutil.copyfile(Path(BUNDLE) / name, self.bundle / name)
+        if use_launcher:
+            launcher = 'claferc.cmd' if os.name == 'nt' else 'claferc'
+            shutil.copy2(Path(BUNDLE) / launcher, self.bundle / launcher)
         os.environ['PATH'] = str(Path(JAVA).parent)
         library = self.model.parent / 'library.cfr'
         library.write_text('abstract Base\n  child ?\n', encoding='utf-8')

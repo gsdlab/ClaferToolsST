@@ -46,9 +46,9 @@ Settings
 --------
 
 * `tools_path`: the folder containing `claferc.jar`, `clafersg.jar` and `alloy6.2.0.jar`.
-  Empty (the default): search `PATH`. Within each folder, prefer the `clafersg` launcher
-  (`clafersg.cmd` on Windows), falling back to its jar when the launcher is absent.
-  The compiler still prefers `claferc.jar` over its launcher. An earlier folder takes precedence over a later one.
+  Empty (the default): search `PATH`. Within each folder, prefer the `claferc` and `clafersg` launchers
+  (`claferc.cmd` and `clafersg.cmd` on Windows), falling back to their jars when a launcher is absent.
+  An earlier folder takes precedence over a later one.
 * `compiler`: `claferc` (the default) for Java, or `clafer` for legacy Haskell.
   A missing Java compiler is reported; it does not select Haskell automatically.
 * `clafer_args`: the arguments of the selected compiler; the model is added at the end.
@@ -76,7 +76,7 @@ Haskell explicitly in the package's user settings:
 Keep that compiler separately installed and set `tools_path` to its bundle when needed.
 The **Alloy instance command** runs `clafersg --backend alloy --repl` and no longer
 requires `claferIG`. It requires Clafer Tools 0.6.1 with static Alloy and solver
-compiler-option support. Both instance commands prefer the solver launcher, preserving its Java options
+compiler-option support. Compilation and both instance commands prefer the tools' launchers, preserving their Java options
 and native solver setup, and use the jar only as a fallback.
 
 

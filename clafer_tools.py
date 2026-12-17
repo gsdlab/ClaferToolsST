@@ -57,7 +57,9 @@ def tool(name):
 
 
 def java_tool(name):
-    """Resolve tools in PATH order: prefer the solver launcher, but the compiler JAR."""
+    """Resolve a Java tool in PATH order, preferring its launcher within each folder.
+    The launcher owns the JVM options; its JAR is used only when no launcher is present.
+    """
     path = tools_env()["PATH"]
     for directory in path.split(os.pathsep):
         if os.name == "nt":
@@ -65,7 +67,7 @@ def java_tool(name):
         if not directory:
             continue
         directory = os.path.abspath(directory)
-        if name == "clafersg":
+        if name in ("claferc", "clafersg"):
             launcher = os.path.join(directory, name + (".cmd" if os.name == "nt" else ""))
             if os.path.isfile(launcher) and (os.name == "nt" or os.access(launcher, os.X_OK)):
                 return [launcher], os.path.dirname(os.path.realpath(launcher))
@@ -82,7 +84,7 @@ def java_tool(name):
     return None, None
 
 
-def solver_terminal(command, env):
+def launcher_command(command, env):
     """Run Windows batch launchers through cmd, preserving quoted arguments.
     Environment expansion avoids a second round of terminal argument quoting or
     percent expansion; disabling delayed expansion preserves exclamation marks.
@@ -235,8 +237,9 @@ class ClaferBuildCommand(sublime_plugin.WindowCommand):
 
     def compile(self, cmd, file_name, view, panel):
         try:
+            env = tools_env()
             self.process = subprocess.Popen(
-                cmd, cwd=os.path.dirname(file_name), env=tools_env(),
+                launcher_command(cmd, env), cwd=os.path.dirname(file_name), env=env,
                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
             output = self.process.communicate()[0].decode("utf-8", "replace").replace("\r\n", "\n")
             code = self.process.returncode
@@ -282,7 +285,7 @@ class ClaferInstancesCommand(sublime_plugin.WindowCommand):
             return
         env = {"PATH": tools_env()["PATH"]}
         self.window.run_command("terminus_open", {
-            "cmd": solver_terminal(cmd, env),
+            "cmd": launcher_command(cmd, env),
             "cwd": os.path.dirname(file_name),
             "env": env,
             "title": "{} ({})".format(os.path.basename(file_name), "Alloy" if backend == "alloy" else "Choco"),
