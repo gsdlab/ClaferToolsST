@@ -1,4 +1,4 @@
-name: Java compiler integration
+name: Java tools integration
 on:
   push:
   pull_request:
@@ -33,7 +33,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: gsdlab/chocosolver
-          ref: 7cd673f4f20468950efd35498ecd9cc1485bf004
+          ref: a4a883945bbdc4714d8f719bcf6ca41e6dd6154c # release-0-6-1 with merged Alloy support and pinned Maven plugins
           path: java-tools
           persist-credentials: false
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
@@ -41,16 +41,19 @@ jobs:
           distribution: temurin
           java-version: '21'
           cache: maven
-          cache-dependency-path: java-tools/**/pom.xml
+          # Include the workflow so changing built Maven modules (-pl) does not reuse a partial cache.
+          cache-dependency-path: |
+            java-tools/**/pom.xml
+            sublime/.github/workflows/test.yml
       - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
         with:
           python-version: '3.12'
-      - name: Package the pinned Java compiler
+      - name: Package the pinned Java compiler and solver
         working-directory: java-tools
-        run: mvn -B -ntp -pl frontend -am -DskipTests package
-      - name: Prepare compiler and validator
+        run: mvn -B -ntp -pl solver -am -DskipTests package
+      - name: Prepare compiler, solver and validator
         run: python tests/prepare_bundle.py ../java-tools ../compiler-bundle
-      - name: Verify compiler selection and real compilation
+      - name: Verify real compilation and Alloy sessions
         env:
           CLAFER_TEST_BUNDLE: ../compiler-bundle
         run: python -m unittest discover -s tests -v

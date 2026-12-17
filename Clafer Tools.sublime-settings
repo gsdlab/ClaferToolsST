@@ -1,5 +1,5 @@
 {
-    // The folder of the Clafer tools (claferc.jar, clafersg.jar, alloy6.2.0.jar; claferIG for legacy Alloy instances),
+    // The folder of the Clafer tools (claferc.jar, clafersg.jar, alloy6.2.0.jar),
     // e.g., an unpacked clafer-tools binary distribution. Empty: use the tools on PATH.
     "tools_path": "",
 

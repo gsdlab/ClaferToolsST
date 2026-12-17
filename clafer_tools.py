@@ -57,8 +57,8 @@ def tool(name):
 
 
 def java_tool(name):
-    """Resolve a Java tool in PATH order, preferring its JAR within each folder.
-    Launch JARs directly so Windows needs no shell and arguments remain separate.
+    """Resolve a Java tool in PATH order, preferring its launcher within each folder.
+    The launcher owns the JVM options; its JAR is used only when no launcher is present.
     """
     path = tools_env()["PATH"]
     for directory in path.split(os.pathsep):
@@ -67,6 +67,10 @@ def java_tool(name):
         if not directory:
             continue
         directory = os.path.abspath(directory)
+        if name in ("claferc", "clafersg"):
+            launcher = os.path.join(directory, name + (".cmd" if os.name == "nt" else ""))
+            if os.path.isfile(launcher) and (os.name == "nt" or os.access(launcher, os.X_OK)):
+                return [launcher], os.path.dirname(os.path.realpath(launcher))
         jar = os.path.join(directory, name + ".jar")
         if os.path.isfile(jar):
             java = shutil.which("java", path=path)
@@ -78,6 +82,21 @@ def java_tool(name):
         if os.path.isfile(executable) and os.access(executable, os.X_OK):
             return [executable], os.path.dirname(os.path.realpath(executable))
     return None, None
+
+
+def launcher_command(command, env):
+    """Run Windows batch launchers through cmd, preserving quoted arguments.
+    Environment expansion avoids a second round of terminal argument quoting or
+    percent expansion; disabling delayed expansion preserves exclamation marks.
+    """
+    if os.name == "nt" and command[0].lower().endswith((".cmd", ".bat")):
+        def quote(value):
+            value = re.sub(r'(\\*)"', lambda m: m[1] * 2 + '""', value)
+            value = re.sub(r'(\\+)$', lambda m: m[1] * 2, value)
+            return '"' + value + '"'
+        env["CLAFER_LAUNCHER_COMMAND"] = " ".join(quote(value) for value in command)
+        return [os.environ.get("COMSPEC", "cmd.exe"), "/d", "/v:off", "/c", "%CLAFER_LAUNCHER_COMMAND%"]
+    return command
 
 
 def compiler_command():
@@ -218,8 +237,9 @@ class ClaferBuildCommand(sublime_plugin.WindowCommand):
 
     def compile(self, cmd, file_name, view, panel):
         try:
+            env = tools_env()
             self.process = subprocess.Popen(
-                cmd, cwd=os.path.dirname(file_name), env=tools_env(),
+                launcher_command(cmd, env), cwd=os.path.dirname(file_name), env=env,
                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
             output = self.process.communicate()[0].decode("utf-8", "replace").replace("\r\n", "\n")
             code = self.process.returncode
@@ -241,7 +261,7 @@ class ClaferBuildCommand(sublime_plugin.WindowCommand):
 
 class ClaferInstancesCommand(sublime_plugin.WindowCommand):
     """Runs an instance generator for the model in the active view in a Terminus tab:
-    claferIG (Alloy) or clafersg's REPL (Choco)."""
+    clafersg's REPL with automatic or explicit Alloy selection."""
 
     def run(self, backend="choco"):
         view = self.window.active_view()
@@ -250,28 +270,24 @@ class ClaferInstancesCommand(sublime_plugin.WindowCommand):
         if view.is_dirty():
             view.run_command("save")
         file_name = view.file_name()
-        if backend == "alloy":
-            claferIG = tool("claferIG")
-            if not claferIG:
-                return self.not_found("claferIG")
-            cmd = [claferIG, os.path.basename(file_name)]
-        else:
-            try:
-                command, _ = java_tool("clafersg")
-            except ValueError as error:
-                sublime.error_message("Clafer Tools: " + str(error))
-                return
-            if not command:
-                return self.not_found("clafersg")
-            cmd = command + ["--repl", "--prettify", "--file", os.path.basename(file_name)]
+        try:
+            command, _ = java_tool("clafersg")
+        except ValueError as error:
+            sublime.error_message("Clafer Tools: " + str(error))
+            return
+        if not command:
+            return self.not_found("clafersg")
+        backend_args = ["--backend", "alloy"] if backend == "alloy" else []
+        cmd = command + backend_args + ["--repl", "--prettify", "--file", os.path.basename(file_name)]
         if not sublime.find_resources("Terminus.sublime-settings"):
             sublime.error_message("Clafer Tools: the instance generators run in a Terminus tab.\n\n"
                                   "Install the package Terminus with Package Control.")
             return
+        env = {"PATH": tools_env()["PATH"]}
         self.window.run_command("terminus_open", {
-            "cmd": cmd,
+            "cmd": launcher_command(cmd, env),
             "cwd": os.path.dirname(file_name),
-            "env": {"PATH": tools_env()["PATH"]},
+            "env": env,
             "title": "{} ({})".format(os.path.basename(file_name), "Alloy" if backend == "alloy" else "Choco"),
             "auto_close": False,
         })
