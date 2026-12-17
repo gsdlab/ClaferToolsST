@@ -135,9 +135,11 @@ class ToolsTest(unittest.TestCase):
         self.assertEqual([str(earlier)], tools.compiler_command()[0])
         self.config['tools_path'] = str(self.bundle)
         # The launcher beside the jar owns the JVM options.
+        launcher = self.bundle / ('claferc.cmd' if os.name == 'nt' else 'claferc')
+        launcher.touch(); launcher.chmod(0o755)
         with patch.object(tools.shutil, 'which', side_effect=AssertionError('Launcher owns Java lookup')):
             command, folder = tools.compiler_command()
-        self.assertEqual([str(self.bundle / ('claferc.exe' if os.name == 'nt' else 'claferc'))], command)
+        self.assertEqual([str(launcher)], command)
         self.assertEqual(str(self.bundle), folder)
 
     def test_compiler_launcher_precedes_jar_and_jar_is_the_fallback(self):
@@ -456,7 +458,8 @@ class ToolsTest(unittest.TestCase):
         if use_launcher:
             launcher = 'claferc.cmd' if os.name == 'nt' else 'claferc'
             shutil.copy2(Path(BUNDLE) / launcher, self.bundle / launcher)
-        os.environ['PATH'] = str(Path(JAVA).parent)
+        # The Unix launcher needs the system's readlink and dirname.
+        os.environ['PATH'] = str(Path(JAVA).parent) + (os.pathsep + SYSTEM_PATH if use_launcher else '')
         library = self.model.parent / 'library.cfr'
         library.write_text('abstract Base\n  child ?\n', encoding='utf-8')
         self.model.write_text('//# OPTIONS --import=library.cfr\n// résumé\nA : Base\n[ some A.child ]\n', encoding='utf-8')
