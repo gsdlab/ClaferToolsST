@@ -1,59 +1,31 @@
-name: Java tools integration
+# The package's tests that need no other project: command selection, path precedence, legacy
+# settings, validation arguments and instance generation. The real compiler, solver and validator
+# checks (CLAFER_TEST_BUNDLE) run in the integration CI of the clafer-tools repository, which
+# tests the projects together at the revisions its submodule pointers name.
+name: Tests
 on:
   push:
   pull_request:
   workflow_dispatch:
-    inputs:
-      intel_macos:
-        description: Run only Intel macOS compatibility checks
-        type: boolean
-        default: false
 permissions:
   contents: read
 concurrency:
-  group: test-${{ github.ref }}-${{ inputs.intel_macos || false }}
+  group: test-${{ github.ref }}
   cancel-in-progress: true
 jobs:
   test:
     strategy:
       fail-fast: false
       matrix:
-        os: ${{ fromJSON(github.event_name == 'workflow_dispatch' && inputs.intel_macos && '["macos-26-intel"]' || '["ubuntu-latest","windows-latest","macos-15"]') }}
+        os: [ubuntu-latest, windows-latest, macos-15]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 20
-    defaults:
-      run:
-        shell: bash
-        working-directory: sublime
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          path: sublime
           persist-credentials: false
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          repository: gsdlab/chocosolver
-          ref: a4a883945bbdc4714d8f719bcf6ca41e6dd6154c # release-0-6-1 with merged Alloy support and pinned Maven plugins
-          path: java-tools
-          persist-credentials: false
-      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
-        with:
-          distribution: temurin
-          java-version: '21'
-          cache: maven
-          # Include the workflow so changing built Maven modules (-pl) does not reuse a partial cache.
-          cache-dependency-path: |
-            java-tools/**/pom.xml
-            sublime/.github/workflows/test.yml
       - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
         with:
           python-version: '3.12'
-      - name: Package the pinned Java compiler and solver
-        working-directory: java-tools
-        run: mvn -B -ntp -pl solver -am -DskipTests package
-      - name: Prepare compiler, solver and validator
-        run: python tests/prepare_bundle.py ../java-tools ../compiler-bundle
-      - name: Verify real compilation and Alloy sessions
-        env:
-          CLAFER_TEST_BUNDLE: ../compiler-bundle
+      - name: Package tests
         run: python -m unittest discover -s tests -v

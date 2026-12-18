@@ -87,9 +87,11 @@ Development
 
 `python -m unittest discover -s tests -v` checks command selection, path precedence,
 legacy settings, validation arguments and source-based instance generation. Set
-`CLAFER_TEST_BUNDLE` to a directory containing `claferc.jar`, `clafersg.jar`,
-`clafersg`, `clafersg.cmd` and `alloy6.2.0.jar` to also compile and validate an imported model, check its diagnostics,
+`CLAFER_TEST_BUNDLE` to an unpacked Java release bundle (`clafer-tools-<version>/` of
+`clafer-tools-java-<version>.tar.gz` or `.zip`, with `claferc.jar`, `clafersg.jar`,
+`clafersg`, `clafersg.cmd` and `alloy6.2.0.jar`) to also compile and validate an imported model, check its diagnostics,
 and run static and temporal Alloy sessions through both the launcher and jar fallback. The Sublime UI and Terminus dispatch
 are stubbed; the captured command runs the real Java compiler, solver and validator.
-CI requires that integration check on Linux, Windows and Apple Silicon. Intel
-macOS is available through the manual workflow option.
+CI runs the tests on Linux, Windows and Apple Silicon without the bundle. The integration
+check with the bundle runs in the integration CI of the `clafer-tools` repository, with the
+Java tools at the revision its submodule pointers name.
