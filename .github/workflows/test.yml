@@ -4,7 +4,6 @@
 # tests the projects together at the revisions its submodule pointers name.
 name: Tests
 on:
-  push:
   pull_request:
   workflow_dispatch:
 permissions:
