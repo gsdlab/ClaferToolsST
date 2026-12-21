@@ -1,4 +1,4 @@
-# Release 0.6.1 unreleased
+# Release 0.6.1, Dec 22, 2026
 
 * Run the existing Alloy instance command and keybinding through Java clafersg, without requiring claferIG. Test static and temporal Alloy sessions through the Terminus command on Linux, Windows and Apple Silicon.
 
