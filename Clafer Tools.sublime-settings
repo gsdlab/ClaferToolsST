@@ -1,9 +1,14 @@
 {
-    // The folder of the Clafer tools (clafer, claferIG, clafersg, alloy6.2.0.jar),
+    // The folder of the Clafer tools (claferc.jar, clafersg.jar, alloy6.2.0.jar),
     // e.g., an unpacked clafer-tools binary distribution. Empty: use the tools on PATH.
     "tools_path": "",
 
-    // The arguments of clafer for Tools > Build (the model is added at the end).
+    // Java compilation is the default. Select "clafer" only for a legacy Haskell installation.
+    "compiler": "claferc",
+
+    // The arguments of the selected compiler for Tools > Build (the model is added at the end).
+    // Custom user arguments are preserved. Remove -m choco when switching to Java,
+    // or select the legacy compiler explicitly if JavaScript export is still required.
     // The variant Validate also passes --validate and --tooldir.
-    "clafer_args": ["-m", "alloy", "-m", "choco", "-m", "html", "--self-contained"]
+    "clafer_args": ["-m", "alloy", "-m", "clafer", "-m", "html", "--self-contained"]
 }
