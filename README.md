@@ -34,11 +34,11 @@ Installation
 1. Install [Sublime Text 4](https://www.sublimetext.com/download).
 2. In Sublime Text, install the packages `Clafer Tools` and `Terminus` with Package Control:
    `Tools > Command Palette > Package Control: Install Package`.
-3. Install Java 21 or later and add `java` to `PATH`. Use a Java 0.6.1 candidate built from
-   [the Java tools](https://github.com/gsdlab/chocosolver) with `claferc.jar` and `clafersg.jar`
-   together in a folder. [Java release packaging](https://github.com/gsdlab/chocosolver/pull/127)
-   also supplies `alloy6.2.0.jar`, required to validate Alloy output. The historical binary
-   distributions may contain only the Haskell compiler; select it explicitly as described below.
+3. Install Java 21 or later and add `java` to `PATH`. Download
+   [Clafer Tools](https://wiselab.uwaterloo.ca/clafer-tools-binary-distributions) 0.6.1 or later and
+   unpack it. Its folder has `claferc`, `clafersg` and their jars, and `alloy6.2.0.jar`, which validates
+   the Alloy output. Clafer Tools 0.6.0 and earlier compile with the Haskell compiler; select it
+   explicitly as described below.
 4. Either add that folder to `PATH`, or set `tools_path` to it in
    `Preferences > Package Settings > Clafer Tools > Settings`.
 
@@ -75,8 +75,7 @@ Haskell explicitly in the package's user settings:
 
 Keep that compiler separately installed and set `tools_path` to its bundle when needed.
 The **Alloy instance command** runs `clafersg --backend alloy --repl` and no longer
-requires `claferIG`. It requires Clafer Tools 0.6.1 with static Alloy and solver
-compiler-option support. Compilation and both instance commands prefer the tools' launchers, preserving their Java options
+requires `claferIG`. It requires Clafer Tools 0.6.1 or later. Compilation and both instance commands prefer the tools' launchers, preserving their Java options
 and native solver setup, and use the jar only as a fallback.
 
 
