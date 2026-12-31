@@ -1,3 +1,7 @@
+# Release 0.7.0, Dec 31, 2026
+
+* For Clafer 0.7.0.
+
 # Release 0.6.1, Dec 22, 2026
 
 * Run the existing Alloy instance command and keybinding through Java clafersg, without requiring claferIG. Test static and temporal Alloy sessions through the Terminus command on Linux, Windows and Apple Silicon.
