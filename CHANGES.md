@@ -1,6 +1,6 @@
-# Release 0.6.2, Dec 31, 2026
+# Release 0.7.0, Dec 31, 2026
 
-* For Clafer 0.6.2.
+* For Clafer 0.7.0.
 
 # Release 0.6.1, Dec 22, 2026
 
