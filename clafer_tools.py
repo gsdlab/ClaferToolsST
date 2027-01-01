@@ -288,7 +288,7 @@ class ClaferInstancesCommand(sublime_plugin.WindowCommand):
             "cmd": launcher_command(cmd, env),
             "cwd": os.path.dirname(file_name),
             "env": env,
-            "title": "{} ({})".format(os.path.basename(file_name), "Alloy" if backend == "alloy" else "Choco"),
+            "title": "{} ({})".format(os.path.basename(file_name), "Alloy" if backend == "alloy" else "Choco-solver"),
             "auto_close": False,
         })
 

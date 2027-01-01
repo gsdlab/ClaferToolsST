@@ -19,5 +19,5 @@ Usage, in a Clafer model (`.cfr`):
 * `Tools > Build` (`ctrl+b`) compiles the model and shows the compiler's errors in it;
   the variant `Validate` (`ctrl+shift+b`) also validates the generated outputs.
 * `ctrl+i, g, a` runs the Alloy-based instance generator (clafersg --backend alloy),
-  `ctrl+i, g, c` the Choco-based one (clafersg), in a Terminus tab.
+  `ctrl+i, g, c` the Choco-solver-based one (clafersg), in a Terminus tab.
 * The Command Palette has the same commands under `Clafer:`.
