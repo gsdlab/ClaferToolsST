@@ -9,6 +9,7 @@ Contributors
 ------------
 
 * [Michał Antkiewicz](https://github.com/mantkiew), Main developer.
+* [Kacper Bąk](https://kacper.me/), Developer. Migration to the Java compiler and solver.
 
 Features and Usage
 ------------------

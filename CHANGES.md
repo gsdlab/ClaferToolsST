@@ -1,3 +1,7 @@
+# Unreleased
+
+* README: update the list of contributors.
+
 # Release 0.7.0, Dec 31, 2026
 
 * For Clafer 0.7.0.
