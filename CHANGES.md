@@ -1,3 +1,11 @@
+# Release 0.7.1, Unreleased
+
+* For Clafer 0.7.1.
+
+* The solver is called by its project name, [Choco-solver](https://choco-solver.org/), instead of "Choco", in the menus and the README.
+
+* README: update the list of contributors.
+
 # Release 0.7.0, Dec 31, 2026
 
 * For Clafer 0.7.0.

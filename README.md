@@ -1,7 +1,7 @@
 Clafer Tools
 ============
 
-v0.7.0
+v0.7.1
 
 Integration of the [Clafer compiler and instance generators](https://www.clafer.org) into [Sublime Text 4](https://www.sublimetext.com/).
 
@@ -9,6 +9,7 @@ Contributors
 ------------
 
 * [Michał Antkiewicz](https://github.com/mantkiew), Main developer.
+* [Kacper Bąk](https://kacper.me/), Developer. Migration to the Java compiler and solver.
 
 Features and Usage
 ------------------
@@ -25,7 +26,7 @@ In a Clafer model (`.cfr`):
   with the bundled Alloy validator (and native validation for explicit output).
 * Instance generation in a [Terminus](https://packagecontrol.io/packages/Terminus) tab:
   * Alloy-based instance generator (clafersg --backend alloy) `ctrl+i, g, a`
-  * Choco-based instance generator (clafersg) `ctrl+i, g, c`
+  * Choco-solver-based instance generator (clafersg) `ctrl+i, g, c`
 * The Command Palette has the same commands under `Clafer:`.
 
 Installation
@@ -59,7 +60,7 @@ Migration from older settings
 -----------------------------
 
 Existing user settings override package defaults. Remove `"-m", "choco"` from custom
-`clafer_args` when switching to Java. The Choco instance command already reads `.cfr`
+`clafer_args` when switching to Java. The Choco-solver instance command already reads `.cfr`
 directly; it needs no generated `.js`. Existing `.js` models remain supported by
 `clafersg`. Other custom compiler arguments are passed through unchanged.
 

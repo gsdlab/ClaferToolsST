@@ -2,7 +2,7 @@
     { "caption": "Clafer: Compile", "command": "clafer_build" },
     { "caption": "Clafer: Compile and Validate", "command": "clafer_build", "args": { "validate": true } },
     { "caption": "Clafer: Instances (Alloy)", "command": "clafer_instances", "args": { "backend": "alloy" } },
-    { "caption": "Clafer: Instances (Choco)", "command": "clafer_instances", "args": { "backend": "choco" } },
+    { "caption": "Clafer: Instances (Choco-solver)", "command": "clafer_instances", "args": { "backend": "choco" } },
     {
         "caption": "Preferences: Clafer Tools Settings",
         "command": "edit_settings",
